@@ -1,53 +1,142 @@
-# Technical Decisions
+# TECHNICAL-DECISIONS.md
 
-## ADR-001: Local LLM Provider
+## ADR-001: LLM Provider Selection
 
 Decision:
-Use Ollama as the initial local LLM provider.
+
+Use NVIDIA NIM hosted inference API.
+
+Selected model:
+
+nvidia/nemotron-3.5-lightning-30b-a3b
 
 Reason:
-Avoid paid API costs.
 
-## ADR-002: LLM Integration Interface
+- Avoid paid OpenAI API dependency.
+- Avoid local LLM hardware requirements.
+- Preserve available RAM for Docker, Kubernetes and microservices.
+- Use NVIDIA's hosted inference infrastructure.
 
-Proposed integration:
+NVIDIA hosted API availability and usage conditions must be checked against the user's account.
+
+## ADR-002: OpenAI-Compatible SDK
+
+Decision:
+
+Use the OpenAI Python SDK as an API client.
+
+Important:
+
+Using the OpenAI SDK does not imply using OpenAI models.
+
+NVIDIA NIM exposes an OpenAI-compatible API.
+
+## ADR-003: NVIDIA API Configuration
+
+Base URL:
+
+https://integrate.api.nvidia.com/v1
+
+Environment variables:
+
+NVIDIA_API_KEY
+
+NVIDIA_BASE_URL
+
+NVIDIA_MODEL
+
+Selected model:
+
+nvidia/nemotron-3.5-lightning-30b-a3b
+
+Credentials must never be committed to GitHub.
+
+## ADR-004: LLM Client Configuration
+
+Proposed configuration:
+
+AsyncOpenAI(
+    base_url=settings.NVIDIA_BASE_URL,
+    api_key=settings.NVIDIA_API_KEY
+)
+
+Use asynchronous Chat Completions:
+
+client.chat.completions.create(
+    model=settings.NVIDIA_MODEL,
+    messages=[
+        {"role": "user", "content": message}
+    ]
+)
+
+Extract generated text from:
+
+response.choices[0].message.content
+
+The previous responses.create() implementation must be adapted to NVIDIA's documented interface.
+
+## ADR-005: Provider Abstraction
+
+Decision:
+
+Keep the API layer independent of the LLM provider.
+
+Target architecture:
 
 FastAPI
    |
    v
-AI Service Layer
+API Layer
    |
    v
-LLM Provider Abstraction
+Application Service
    |
    v
-Ollama
+LLM Provider Interface
+   |
+   v
+NVIDIA Provider Implementation
+   |
+   v
+NVIDIA NIM
 
-## ADR-003: OpenAI-Compatible API
+Future providers may be added without changing the API endpoints.
 
-Proposed client configuration:
+## ADR-006: Local LLM Execution
 
-AsyncOpenAI(
-    base_url="http://localhost:11434/v1",
-    api_key="ollama"
-)
+Ollama was investigated as a local inference option.
 
-Status:
-Not yet verified.
+However, the available 8 GB RAM is insufficient for practical LLM execution alongside the existing development environment.
 
-Important:
-The connection address must be validated
-against the actual Windows/WSL2 networking setup.
+Decision:
 
-## ADR-004: Architecture
+Use NVIDIA hosted inference instead of local Ollama.
 
-Separate the following responsibilities:
+Local Ollama integration is not part of the current development plan.
 
-- API Layer
-- Core Configuration
-- Domain Models
-- Application Services
-- LLM Provider Integration
+## ADR-007: Configuration and Security
 
-Avoid coupling FastAPI endpoints directly
-to a specific LLM provider.
+Use Pydantic Settings.
+
+Load configuration from environment variables and .env.
+
+Never commit:
+- NVIDIA API keys
+- Passwords
+- Private credentials
+- Sensitive environment configuration
+
+## ADR-008: Engineering Principles
+
+Maintain:
+
+- Separation of Concerns
+- Clean Architecture
+- SOLID
+- Asynchronous programming
+- Provider abstraction
+- Testability
+- Containerization
+- Kubernetes compatibility
+
+
