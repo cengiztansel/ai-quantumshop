@@ -4,15 +4,29 @@ from app.core.config import settings
 
 
 client = AsyncOpenAI(
-    api_key=settings.OPENAI_API_KEY
+    base_url=settings.NVIDIA_BASE_URL,
+    api_key=settings.NVIDIA_API_KEY
 )
 
 
 async def generate_response(message: str) -> str:
 
-    response = await client.responses.create(
-        model=settings.OPENAI_MODEL,
-        input=message
+    response = await client.chat.completions.create(
+        model=settings.NVIDIA_MODEL,
+        messages=[
+            {
+                "role": "user",
+                "content": message
+            }
+        ],
+        max_tokens=1024,
+        temperature=1.0,
+        top_p=0.95,
+        extra_body={
+            "chat_template_kwargs": {
+                "enable_thinking": False
+            }
+        }
     )
 
-    return response.output_text
+    return response.choices[0].message.content or ""
