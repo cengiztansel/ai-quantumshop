@@ -45,7 +45,14 @@ AI Service - Provider Strategy Revision
 - Execute first real LLM request.
 - Test FastAPI chat endpoint.
 
+## 2026-11-28
+
+- Verified NVIDIA NIM integration end to end via Swagger.
+- Refactored openai_service.py for production: error handling, response
+  validation, logging, configurable parameters.
+- Added app/core/exceptions.py and AIServiceError handler.
+- Pending: unit tests, Docker, Kubernetes manifests.
+
 ### Next Session
 Continue NVIDIA NIM integration.
-
 Start from CURRENT-TASK.md.

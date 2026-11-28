@@ -140,3 +140,16 @@ Maintain:
 - Kubernetes compatibility
 
 
+## 2026-11-28 AI Service error handling
+
+- Service layer raises AIServiceError subclasses; HTTP mapping lives in one
+  FastAPI exception handler (service stays HTTP-agnostic).
+- Mapping: auth -> 502, empty response -> 502, other upstream status -> 502,
+  rate limit -> 503, connection error -> 503, timeout -> 504.
+- Upstream rate limit returns 503, not 429: the service is limited, not the client.
+- Upstream error details are logged, never returned to the client.
+- Retries use the SDK's max_retries (NVIDIA_MAX_RETRIES), no custom retry loop.
+- Logs contain latency, token counts, finish_reason and request_id only;
+  never prompts, responses or API keys.
+- Model params (max_tokens, temperature, top_p, enable_thinking, timeout)
+  are configured via .env.

@@ -46,6 +46,15 @@ Availability, rate limits and usage conditions must be verified through the NVID
 - NVIDIA hosted inference provider selected.
 - NVIDIA model and API endpoint identified.
 
+- config.py migrated to NVIDIA_API_KEY / NVIDIA_BASE_URL / NVIDIA_MODEL.
+- openai_service.py migrated to chat.completions.create() (enable_thinking=False).
+- First real NVIDIA request verified through Swagger (POST /api/v1/ai/chat -> 200).
+- Exception handling implemented (app/core/exceptions.py + handler in main.py).
+- Empty/no-choices response mapped to HTTP 502.
+- Logging added (latency, token usage, error type; no message content, no secrets).
+- Model parameters and timeout/retry moved to settings (.env configurable).
+
+
 ## Current Code Situation
 
 ### config.py
@@ -154,3 +163,12 @@ ai-service/app/services/openai_service.py
 Continue from the NVIDIA configuration and integration task.
 
 Do not repeat completed FastAPI setup tasks.
+
+Next: unit tests with mocks (no real NVIDIA calls).
+1. Add pytest, pytest-asyncio, httpx to requirements.txt.
+2. Test generate_response(): success, empty content, no choices,
+   auth / rate limit / timeout / connection / status errors.
+3. Test endpoint error mapping via FastAPI TestClient
+   (502 / 503 / 504 JSON bodies).
+4. Then: integration test (optional, real API, skipped by default),
+   provider abstraction, Docker, Kubernetes.

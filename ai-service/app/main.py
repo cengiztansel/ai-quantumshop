@@ -1,4 +1,8 @@
-from fastapi import FastAPI  # type: ignore[import-not-found]
+import logging
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from app.core.exceptions import AIServiceError
+
 from app.api.v1.chat import router as chat_router
 
 app = FastAPI(
@@ -26,3 +30,18 @@ app.include_router(
     prefix="/api/v1/ai",
     tags=["AI Assistant"]
 )
+
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s - %(message)s",
+)
+
+# app = FastAPI(...) satırın zaten var, altına ekle:
+
+@app.exception_handler(AIServiceError)
+async def ai_service_error_handler(request: Request, exc: AIServiceError):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": exc.error_code, "detail": exc.message},
+    )
