@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from app.services.openai_service import generate_response
@@ -23,21 +23,11 @@ class ChatResponse(BaseModel):
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
+    # Provider hataları AIServiceError olarak yükselir ve main.py'deki
+    # exception handler tarafından HTTP yanıtına çevrilir.
+    ai_response = await generate_response(request.message)
 
-    try:
-
-        ai_response = await generate_response(
-            request.message
-        )
-
-        return ChatResponse(
-            message=request.message,
-            response=ai_response
-        )
-
-    except Exception as exc:
-
-        raise HTTPException(
-            status_code=502,
-            detail="AI service is temporarily unavailable."
-        ) from exc
+    return ChatResponse(
+        message=request.message,
+        response=ai_response
+    )

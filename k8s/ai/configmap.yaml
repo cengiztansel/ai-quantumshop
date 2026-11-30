@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+
+metadata:
+  name: ai-config
+  namespace: quantumshop
+
+data:
+  NVIDIA_BASE_URL: "https://integrate.api.nvidia.com/v1"
+  NVIDIA_MODEL: "nvidia/nemotron-3.5-lightning-30b-a3b"
+  NVIDIA_TIMEOUT_SECONDS: "30"
+  NVIDIA_MAX_RETRIES: "2"
+  NVIDIA_MAX_TOKENS: "1024"
+  NVIDIA_TEMPERATURE: "1.0"
+  NVIDIA_TOP_P: "0.95"
+  NVIDIA_ENABLE_THINKING: "false"
+
+
+
+
+
+
+

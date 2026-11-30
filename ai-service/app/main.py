@@ -1,9 +1,12 @@
+# pyright: reportMissingImports=false
+
 import logging
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from app.core.exceptions import AIServiceError
 
 from app.api.v1.chat import router as chat_router
+from app.core.exceptions import AIServiceError
 
 app = FastAPI(
     title="QuantumShop AI Service",
@@ -37,10 +40,10 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s - %(message)s",
 )
 
-# app = FastAPI(...) satırın zaten var, altına ekle:
+
 
 @app.exception_handler(AIServiceError)
-async def ai_service_error_handler(request: Request, exc: AIServiceError):
+async def ai_service_error_handler(_request: Request, exc: AIServiceError):
     return JSONResponse(
         status_code=exc.status_code,
         content={"error": exc.error_code, "detail": exc.message},
