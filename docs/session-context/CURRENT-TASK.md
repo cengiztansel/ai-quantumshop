@@ -150,7 +150,7 @@ Nemotron 3.5 Lightning
 - Avoid unnecessary architectural changes.
 - Preserve existing working functionality.
 
-## Current Starting Point
+## Current Starting Point (2026-11-28)
 
 Start by inspecting:
 
@@ -172,3 +172,25 @@ Next: unit tests with mocks (no real NVIDIA calls).
    (502 / 503 / 504 JSON bodies).
 4. Then: integration test (optional, real API, skipped by default),
    provider abstraction, Docker, Kubernetes.
+
+## Completed Tasks (2026-11-30)
+
+- Unit tests added (pytest, pytest-asyncio, mocked NVIDIA client): 18 passing.
+- Endpoint-level error mapping verified (502/503/504).
+- ai-service Dockerized (non-root user, healthcheck, ca-certificates).
+- Image pushed: cengiztansel/ai-service:v1
+- Kubernetes manifests added: k8s/ai (configmap, deployment, service).
+- NVIDIA_API_KEY stored as a Kubernetes Secret (created with kubectl, not in repo).
+- Verified in cluster via port-forward: POST /api/v1/ai/chat returns model output.
+
+## Current Starting Point  (2026-11-30)
+
+Postponed until after job applications:
+- Gateway route for ai-service (JWT-protected, direct http://ai-service:8000, not lb://).
+- Gateway tests on port 3000.
+
+Optional later:
+- Integration test against real NVIDIA API (skipped by default).
+- Provider abstraction.
+- Normal vs reasoning inference modes.
+- Ground answers in product-service data (model facts are unreliable).

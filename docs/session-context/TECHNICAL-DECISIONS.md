@@ -153,3 +153,19 @@ Maintain:
   never prompts, responses or API keys.
 - Model params (max_tokens, temperature, top_p, enable_thinking, timeout)
   are configured via .env.
+
+## 2026-11-30 AI Service packaging and deployment
+
+- Tests mock the SDK client (openai 3.x uses httpx2; httpx-based mocks cannot
+  intercept it).
+- Endpoint layer has no catch-all except; AIServiceError handler maps to
+  502/503/504 (a catch-all hid the real error mapping).
+- Container runs as UID 10001; ca-certificates installed because httpx2 uses
+  the OS trust store.
+- .env is excluded from the image; NVIDIA_API_KEY is a Kubernetes Secret
+  created with kubectl and never committed.
+- Non-secret settings live in ConfigMap ai-config (loaded via envFrom).
+- ai-service is not registered in Eureka; gateway will route to it directly
+  (postponed).
+- LLM output quality is not guaranteed (factual and Turkish errors observed);
+  product answers must be grounded in real service data.

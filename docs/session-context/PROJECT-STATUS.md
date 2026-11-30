@@ -70,6 +70,10 @@ ai-service/
 ├── requirements.txt
 └── .venv/
 
+NVIDIA NIM integration working, production error handling done, tests pending
+Working in Kubernetes (NVIDIA NIM), tested, Dockerized. Gateway integration pending (2026-11-30)
+
+
 ## Current AI Provider Strategy
 
 Primary provider:

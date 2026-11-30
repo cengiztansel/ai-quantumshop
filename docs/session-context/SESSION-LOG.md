@@ -56,3 +56,9 @@ AI Service - Provider Strategy Revision
 ### Next Session
 Continue NVIDIA NIM integration.
 Start from CURRENT-TASK.md.
+
+## 2026-11-30
+
+- Added pytest suite (18 tests), fixed catch-all exception in chat.py.
+- Dockerized ai-service, pushed cengiztansel/ai-service:v1.
+- Added k8s/ai manifests, created nvidia-api-secret, verified in cluster.
