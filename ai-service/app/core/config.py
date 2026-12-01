@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     NVIDIA_ENABLE_THINKING: bool = False
 
     AI_DESCRIPTION_TEMPERATURE: float = 0.7
+    REDIS_URL: str = "redis://localhost:6379/1"
+    AI_RATE_LIMIT_REQUESTS: int = 20
+    AI_RATE_LIMIT_WINDOW_SECONDS: int = 60
+    AI_HISTORY_MAX_MESSAGES: int = 10
+    AI_HISTORY_TTL_SECONDS: int = 3600
+    AI_CACHE_TTL_SECONDS: int = 86400
 
     model_config = SettingsConfigDict(
         env_file=".env",

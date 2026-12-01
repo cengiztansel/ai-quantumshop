@@ -1,12 +1,15 @@
+import hashlib
 import json
 import logging
 import re
 
 from pydantic import ValidationError
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from app.core.config import settings
 from app.core.exceptions import AIInvalidResponseError
-from app.core.prompts import DESCRIPTION_SYSTEM
+from app.core.prompts import DESCRIPTION_PROMPT_VERSION, DESCRIPTION_SYSTEM
 from app.models.product import ProductDescription, ProductInfo
 from app.services.openai_service import generate_chat
 
@@ -21,7 +24,28 @@ def _extract_json(text: str) -> dict:
     return json.loads(cleaned[start : end + 1])
 
 
-async def describe_product(info: ProductInfo) -> ProductDescription:
+def _cache_key(info: ProductInfo) -> str:
+    payload = (
+        f"v{DESCRIPTION_PROMPT_VERSION}|{settings.NVIDIA_MODEL}|{info.model_dump_json()}"
+    )
+    return "ai:desc:" + hashlib.sha256(payload.encode()).hexdigest()
+
+
+async def describe_product(info: ProductInfo, redis: Redis) -> ProductDescription:
+    key = _cache_key(info)
+
+    try:
+        cached = await redis.get(key)
+    except RedisError:
+        logger.warning("Cache unavailable, calling the model")
+        cached = None
+    if cached:
+        try:
+            logger.info("Description cache hit")
+            return ProductDescription.model_validate_json(cached)
+        except ValidationError:
+            logger.warning("Corrupt cache entry, regenerating")
+
     user_prompt = (
         f"Language: {info.language}\n"
         f"Tone: {info.tone}\n"
@@ -36,7 +60,13 @@ async def describe_product(info: ProductInfo) -> ProductDescription:
         temperature=settings.AI_DESCRIPTION_TEMPERATURE,
     )
     try:
-        return ProductDescription.model_validate(_extract_json(raw))
+        result = ProductDescription.model_validate(_extract_json(raw))
     except (ValueError, ValidationError) as exc:
         logger.error("Model returned invalid JSON for product description")
         raise AIInvalidResponseError() from exc
+
+    try:
+        await redis.set(key, result.model_dump_json(), ex=settings.AI_CACHE_TTL_SECONDS)
+    except RedisError:
+        logger.warning("Could not write description cache")
+    return result
