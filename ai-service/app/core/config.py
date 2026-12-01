@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     NVIDIA_MAX_RETRIES: int = 2
     NVIDIA_ENABLE_THINKING: bool = False
 
+    AI_DESCRIPTION_TEMPERATURE: float = 0.7
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

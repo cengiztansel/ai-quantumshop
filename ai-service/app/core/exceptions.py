@@ -37,3 +37,8 @@ class AIEmptyResponseError(AIServiceError):
     status_code = 502
     error_code = "ai_empty_response"
     default_message = "AI provider returned an empty response."
+
+class AIInvalidResponseError(AIServiceError):
+    status_code = 502
+    error_code = "ai_invalid_response"
+    default_message = "AI provider returned a malformed response."

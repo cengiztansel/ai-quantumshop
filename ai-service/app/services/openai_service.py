@@ -19,6 +19,7 @@ from app.core.exceptions import (
     AIServiceError,
     AITimeoutError,
 )
+from app.core.prompts import SHOP_ASSISTANT_SYSTEM
 
 logger = logging.getLogger(__name__)
 
@@ -30,14 +31,21 @@ client = AsyncOpenAI(
 )
 
 
-async def generate_response(message: str) -> str:
+async def generate_chat(
+    messages: list[dict[str, str]],
+    *,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+) -> str:
     start = time.perf_counter()
     try:
         response = await client.chat.completions.create(
             model=settings.NVIDIA_MODEL,
-            messages=[{"role": "user", "content": message}],
-            max_tokens=settings.NVIDIA_MAX_TOKENS,
-            temperature=settings.NVIDIA_TEMPERATURE,
+            messages=messages,
+            max_tokens=max_tokens or settings.NVIDIA_MAX_TOKENS,
+            temperature=(
+                settings.NVIDIA_TEMPERATURE if temperature is None else temperature
+            ),
             top_p=settings.NVIDIA_TOP_P,
             extra_body={
                 "chat_template_kwargs": {
@@ -94,3 +102,13 @@ async def generate_response(message: str) -> str:
         usage.completion_tokens if usage else None,
     )
     return content
+
+
+async def generate_response(message: str) -> str:
+    """Sohbet endpoint'inin kullandığı arayüz (chat.py değişmeden kalır)."""
+    return await generate_chat(
+        [
+            {"role": "system", "content": SHOP_ASSISTANT_SYSTEM},
+            {"role": "user", "content": message},
+        ]
+    )

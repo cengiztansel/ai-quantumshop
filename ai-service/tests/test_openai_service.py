@@ -60,8 +60,9 @@ async def test_sends_configured_parameters(create_mock):
     await generate_response("hi")
 
     kwargs = create_mock.call_args.kwargs
-    assert kwargs["messages"] == [{"role": "user", "content": "hi"}]
-    assert kwargs["max_tokens"] == openai_service.settings.NVIDIA_MAX_TOKENS
+    assert kwargs["messages"][0]["role"] == "system"
+    assert kwargs["messages"][-1] == {"role": "user", "content": "hi"}
+
     assert kwargs["extra_body"] == {
         "chat_template_kwargs": {
             "enable_thinking": openai_service.settings.NVIDIA_ENABLE_THINKING

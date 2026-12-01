@@ -6,7 +6,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.api.v1.chat import router as chat_router
+from app.api.v1.products import router as product_router
 from app.core.exceptions import AIServiceError
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s - %(message)s",
+)
 
 app = FastAPI(
     title="QuantumShop AI Service",
@@ -31,15 +37,14 @@ async def health():
 app.include_router(
     chat_router,
     prefix="/api/v1/ai",
-    tags=["AI Assistant"]
+    tags=["AI Assistant"],
 )
 
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s - %(message)s",
+app.include_router(
+    product_router,
+    prefix="/api/v1/ai",
+    tags=["AI Assistant"],
 )
-
 
 
 @app.exception_handler(AIServiceError)
