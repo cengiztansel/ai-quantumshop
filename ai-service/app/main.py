@@ -10,6 +10,7 @@ from app.api.v1.chat import router as chat_router
 from app.api.v1.products import router as product_router
 from app.core.exceptions import AIServiceError
 from app.core.redis import close_redis
+from app.services.product_client import close_product_client
 
 logging.basicConfig(
     level=logging.INFO,
@@ -21,12 +22,13 @@ logging.basicConfig(
 async def lifespan(_app: FastAPI):
     yield
     await close_redis()
+    await close_product_client()
 
 
 app = FastAPI(
     title="QuantumShop AI Service",
     description="AI-powered services for QuantumShop",
-    version="1.1.0",
+    version="1.2.0",
     lifespan=lifespan,
 )
 

@@ -8,7 +8,7 @@ from app.api.deps import rate_limited_identity
 from app.core.prompts import SHOP_ASSISTANT_SYSTEM
 from app.core.redis import get_redis
 from app.services.history import append_turn, load_history
-from app.services.openai_service import generate_chat
+from app.services.assistant import chat_with_tools
 
 router = APIRouter()
 
@@ -49,7 +49,7 @@ async def chat(
         {"role": "user", "content": request.message},
     ]
 
-    answer = await generate_chat(messages)
+    answer = await chat_with_tools(messages)
 
     # Yalnızca başarılı turlar kaydedilir; hatalı çağrı geçmişi kirletmez.
     await append_turn(redis, identity, session_id, request.message, answer)
