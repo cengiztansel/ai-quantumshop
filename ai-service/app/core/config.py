@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     PRODUCT_CURRENCY: str = "TRY"
     AI_MAX_TOOL_ROUNDS: int = 3
     AI_MAX_TOOL_CALLS_PER_ROUND: int = 3
+    AI_FORCE_TOOL_FIRST_ROUND: bool = True
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -7,7 +7,9 @@ from openai import (
     APITimeoutError,
     AsyncOpenAI,
     AuthenticationError,
+    BadRequestError,
     RateLimitError,
+    UnprocessableEntityError,
 )
 
 from app.core.config import settings
@@ -121,7 +123,18 @@ async def generate_with_tools(
     messages: list[dict], tools: list[dict], tool_choice: str = "auto"
 ):
     """Araç tanımlarıyla çağırır; araç çağrısı içerebilen asistan mesajını döndürür."""
-    choice = await _call_model(messages, tools=tools, tool_choice=tool_choice)
+    try:
+        choice = await _call_model(messages, tools=tools, tool_choice=tool_choice)
+    except AIServiceError as exc:
+        rejected = isinstance(
+            exc.__cause__, (BadRequestError, UnprocessableEntityError)
+        )
+        if tool_choice == "auto" or not rejected:
+            raise
+        logger.warning(
+            "tool_choice=%r rejected by provider, retrying with 'auto'", tool_choice
+        )
+        choice = await _call_model(messages, tools=tools, tool_choice="auto")
     return choice.message
 
 

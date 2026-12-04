@@ -110,3 +110,30 @@ async def test_prompt_is_never_logged(create_mock, caplog):
     create_mock.return_value = make_completion("ok")
     await generate_response("my secret prompt")
     assert "my secret prompt" not in caplog.text
+
+async def test_required_tool_choice_falls_back_to_auto(create_mock):
+    from openai import BadRequestError
+
+    from app.services.openai_service import generate_with_tools
+
+    create_mock.side_effect = [
+        status_error(BadRequestError, 400),
+        make_completion("ok"),
+    ]
+
+    message = await generate_with_tools([], [{"type": "function"}], tool_choice="required")
+
+    assert message.content == "ok"
+    choices = [c.kwargs["tool_choice"] for c in create_mock.call_args_list]
+    assert choices == ["required", "auto"]
+
+
+async def test_auth_errors_are_not_retried_with_auto(create_mock):
+    from app.services.openai_service import generate_with_tools
+
+    create_mock.side_effect = status_error(AuthenticationError, 401)
+
+    with pytest.raises(AIAuthenticationError):
+        await generate_with_tools([], [{"type": "function"}], tool_choice="required")
+
+    assert create_mock.await_count == 1

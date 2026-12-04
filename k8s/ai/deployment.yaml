@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: ai-service
-          image: cengiztansel/ai-service:v4
+          image: cengiztansel/ai-service:v5
           imagePullPolicy: Always
 
           securityContext:

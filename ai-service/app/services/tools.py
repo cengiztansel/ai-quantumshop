@@ -25,7 +25,11 @@ TOOL_DEFINITIONS = [
                 "properties": {
                     "keyword": {
                         "type": "string",
-                        "description": "Text to search for in product names, e.g. 'laptop' or 'kulaklık'",
+                        "description": (
+                            "ONE short word, e.g. a brand or product type such as 'Sony', "
+                            "'laptop' or 'TV'. The search is literal: it does not understand "
+                            "synonyms or whole phrases."
+                        ),
                     },
                     "min_price": {"type": "number"},
                     "max_price": {"type": "number"},

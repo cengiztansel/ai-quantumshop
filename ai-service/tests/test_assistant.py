@@ -88,3 +88,23 @@ async def test_empty_final_answer_raises(monkeypatch, content):
     )
     with pytest.raises(AIEmptyResponseError):
         await assistant.chat_with_tools(BASE)
+
+
+async def test_first_round_forces_a_tool_call_then_auto(monkeypatch):
+    gen = AsyncMock(side_effect=[msg(calls=[call()]), msg("ok")])
+    monkeypatch.setattr(assistant, "generate_with_tools", gen)
+    monkeypatch.setattr(assistant, "execute_tool", AsyncMock(return_value="{}"))
+
+    await assistant.chat_with_tools(BASE)
+
+    assert [c.kwargs["tool_choice"] for c in gen.await_args_list] == ["required", "auto"]
+
+
+async def test_forcing_can_be_disabled(monkeypatch):
+    monkeypatch.setattr(settings, "AI_FORCE_TOOL_FIRST_ROUND", False)
+    gen = AsyncMock(return_value=msg("hi"))
+    monkeypatch.setattr(assistant, "generate_with_tools", gen)
+
+    await assistant.chat_with_tools(BASE)
+
+    assert gen.await_args.kwargs["tool_choice"] == "auto"

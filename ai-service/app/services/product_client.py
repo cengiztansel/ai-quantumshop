@@ -93,11 +93,18 @@ async def search_products(
 
     data = await _get_json("/api/v1/products", params)
     items = [_to_public(p) for p in data.get("content", [])]
-    return {
+    result = {
         "total_matches": data.get("totalElements", len(items)),
         "returned": len(items),
         "products": items,
     }
+    if not items:
+        result["hint"] = (
+            "No products matched. The keyword search is literal: retry with ONE "
+            "different short word (a synonym, an abbreviation such as 'TV', an "
+            "English term or a brand) or without a keyword."
+        )
+    return result
 
 
 async def get_product(product_id: int) -> dict:

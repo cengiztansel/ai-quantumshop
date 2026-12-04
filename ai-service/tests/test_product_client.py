@@ -106,3 +106,17 @@ async def test_invalid_json_becomes_service_error(install):
     install(lambda request: httpx2.Response(200, content=b"<html>"))
     with pytest.raises(ProductServiceError):
         await product_client.search_products()
+
+
+async def test_empty_result_carries_a_retry_hint(install):
+    install(
+        lambda request: httpx2.Response(200, json={"content": [], "totalElements": 0})
+    )
+    result = await product_client.search_products(keyword="televizyon")
+    assert result["products"] == []
+    assert "retry" in result["hint"].lower()
+
+
+async def test_non_empty_result_has_no_hint(install):
+    install(lambda request: httpx2.Response(200, json=PAGE))
+    assert "hint" not in await product_client.search_products()

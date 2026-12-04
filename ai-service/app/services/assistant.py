@@ -32,11 +32,22 @@ def _assistant_tool_message(message, calls) -> dict:
 
 
 async def chat_with_tools(messages: list[dict]) -> str:
-    """Model araç isteyebilir; sınırlı sayıda turda sonuçları ekleyip nihai yanıtı alır."""
+    """Model araç isteyebilir; sınırlı sayıda turda sonuçları ekleyip nihai yanıtı alır.
+
+    İlk turda araç çağrısı zorunludur (AI_FORCE_TOOL_FIRST_ROUND): model, ürün
+    sorularını katalog verisine bakmadan cevaplayamaz.
+    """
     working = list(messages)
 
-    for _ in range(settings.AI_MAX_TOOL_ROUNDS):
-        message = await generate_with_tools(working, TOOL_DEFINITIONS)
+    for round_index in range(settings.AI_MAX_TOOL_ROUNDS):
+        choice = (
+            "required"
+            if round_index == 0 and settings.AI_FORCE_TOOL_FIRST_ROUND
+            else "auto"
+        )
+        message = await generate_with_tools(
+            working, TOOL_DEFINITIONS, tool_choice=choice
+        )
         calls = message.tool_calls or []
         if not calls:
             return _require_text(message)
