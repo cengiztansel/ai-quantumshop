@@ -18,7 +18,9 @@ TOOL_DEFINITIONS = [
             "name": "search_products",
             "description": (
                 "Search the QuantumShop catalog. Use for any question about available "
-                "products, prices, price ranges or stock. Only active products are returned."
+                "products, prices, price ranges or stock. Only active products are returned. "
+                "Without 'sort' results come in arbitrary order and may be incomplete: "
+                "for 'cheapest' or 'most expensive' questions you MUST set sort and limit=1."
             ),
             "parameters": {
                 "type": "object",
@@ -123,7 +125,10 @@ async def execute_tool(name: str, raw_arguments: str) -> str:
         result = {"error": "product not found"}
     except ProductServiceError:
         status = "service_error"
-        result = {"error": "product catalog is temporarily unavailable"}
+        result = {
+            "error": "product catalog is temporarily unavailable",
+            "hint": "Do not call tools again. Tell the user the catalog is temporarily unavailable.",
+        }
 
     logger.info(
         "Tool %r finished status=%s duration_ms=%.0f",

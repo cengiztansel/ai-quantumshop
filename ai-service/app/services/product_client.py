@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 import httpx2
@@ -5,6 +6,8 @@ import httpx2
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+_ATTEMPTS = 2  # yalnızca ağ hatalarında; HTTP hata kodlarında yeniden denenmez
 
 _SORT = {"price_asc": "price,asc", "price_desc": "price,desc"}
 
@@ -52,11 +55,21 @@ def _to_public(product: dict) -> dict:
 
 
 async def _get_json(path: str, params: dict | None = None) -> dict:
-    try:
-        response = await _get_client().get(path, params=params)
-    except httpx2.HTTPError as exc:
-        logger.error("product-service request failed: %s", type(exc).__name__)
-        raise ProductServiceError() from exc
+    response = None
+    for attempt in range(1, _ATTEMPTS + 1):
+        try:
+            response = await _get_client().get(path, params=params)
+            break
+        except httpx2.HTTPError as exc:
+            logger.error(
+                "product-service request failed (attempt %d/%d): %s",
+                attempt,
+                _ATTEMPTS,
+                type(exc).__name__,
+            )
+            if attempt == _ATTEMPTS:
+                raise ProductServiceError() from exc
+            await asyncio.sleep(0.2)
 
     if response.status_code == 404:
         raise ProductNotFoundError()
@@ -102,7 +115,15 @@ async def search_products(
         result["hint"] = (
             "No products matched. The keyword search is literal: retry with ONE "
             "different short word (a synonym, an abbreviation such as 'TV', an "
-            "English term or a brand) or without a keyword."
+            "English term or a brand) or without a keyword. Retry at most twice; "
+            "if still nothing, tell the user the product is not available."
+        )
+    if items and result["returned"] < result["total_matches"] and not sort:
+        result["note"] = (
+            f"Showing {result['returned']} of {result['total_matches']} matches in no "
+            "particular order; this is NOT the complete list. For cheapest or most "
+            "expensive questions call again with sort='price_asc' or 'price_desc' "
+            "and limit=1."
         )
     return result
 

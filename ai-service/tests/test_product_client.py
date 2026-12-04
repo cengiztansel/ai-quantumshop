@@ -120,3 +120,66 @@ async def test_empty_result_carries_a_retry_hint(install):
 async def test_non_empty_result_has_no_hint(install):
     install(lambda request: httpx2.Response(200, json=PAGE))
     assert "hint" not in await product_client.search_products()
+
+
+async def test_transient_failure_is_retried_once(install):
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx2.ConnectError("refused")
+        return httpx2.Response(200, json=PAGE)
+
+    install(handler)
+    result = await product_client.search_products()
+
+    assert calls["n"] == 2
+    assert result["returned"] == 1
+
+
+async def test_persistent_failure_gives_up_after_two_attempts(install):
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        raise httpx2.ConnectError("refused")
+
+    install(handler)
+    with pytest.raises(ProductServiceError):
+        await product_client.search_products()
+
+    assert calls["n"] == 2
+
+
+async def test_http_error_statuses_are_not_retried(install):
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        return httpx2.Response(500)
+
+    install(handler)
+    with pytest.raises(ProductServiceError):
+        await product_client.search_products()
+
+    assert calls["n"] == 1
+
+
+async def test_partial_unsorted_result_is_flagged_as_incomplete(install):
+    page = {"content": PAGE["content"], "totalElements": 14}
+    install(lambda request: httpx2.Response(200, json=page))
+
+    result = await product_client.search_products()
+
+    assert "NOT the complete list" in result["note"]
+    assert "sort=" in result["note"]
+
+
+async def test_sorted_or_complete_results_have_no_incomplete_note(install):
+    partial = {"content": PAGE["content"], "totalElements": 14}
+    install(lambda request: httpx2.Response(200, json=partial))
+    assert "note" not in await product_client.search_products(sort="price_asc")
+
+    install(lambda request: httpx2.Response(200, json=PAGE))
+    assert "note" not in await product_client.search_products()

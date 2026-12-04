@@ -4,12 +4,16 @@ Kullanım (ai-service klasöründen, product-service port-forward açıkken):
     PYTHONPATH=. python scripts/eval_assistant.py [tekrar_sayisi]
 
 Beklenen cevaplar mevcut örnek katalog verisine göre yazılmıştır.
+Metinler karşılaştırılırken boşluk, noktalama ve tire yok sayılır
+("Sony WH 1000XM5" ile "Sony WH-1000XM5" aynıdır, "42 999" ile "42.999" aynıdır).
+Altyapı hatası (product-service erişilemedi) olan koşular başarı oranına katılmaz.
 """
 import asyncio
+import re
 import sys
 
 from app.core.prompts import SHOP_ASSISTANT_SYSTEM
-from app.services.assistant import chat_with_tools
+from app.services import assistant
 
 CASES = [
     {
@@ -24,48 +28,81 @@ CASES = [
         "none": ["Power Bank", "Enco"],
     },
     {"q": "Televizyon var mı?", "any": ["Samsung", "Sony"]},
-    {"q": "iPhone 15 fiyatı nedir?", "any": ["42.999", "42999", "42 999", "42,999"]},
-    {"q": "Samsung 980 Pro SSD var mı?", "none": ["4.199", "4199"]},
+    {"q": "iPhone 15 fiyatı nedir?", "any": ["42999"]},
+    {"q": "Samsung 980 Pro SSD var mı?", "none": ["4199"]},
 ]
+
+_original_execute = assistant.execute_tool
+_trace: list[str] = []
+_state = {"infra_error": False}
+
+
+async def _traced(name, raw_arguments):
+    result = await _original_execute(name, raw_arguments)
+    if "temporarily unavailable" in result:
+        _state["infra_error"] = True
+    _trace.append(f"{name} {raw_arguments} -> {result[:150]}")
+    return result
+
+
+assistant.execute_tool = _traced
+
+
+def norm(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text.casefold())
 
 
 async def run_case(case):
-    answer = await chat_with_tools(
+    _trace.clear()
+    _state["infra_error"] = False
+    answer = await assistant.chat_with_tools(
         [
             {"role": "system", "content": SHOP_ASSISTANT_SYSTEM},
             {"role": "user", "content": case["q"]},
         ]
     )
-    text = answer.casefold()
-    problems = [f"eksik: {s!r}" for s in case.get("all", []) if s.casefold() not in text]
+    text = norm(answer)
+    problems = [f"eksik: {s!r}" for s in case.get("all", []) if norm(s) not in text]
     anys = case.get("any")
-    if anys and not any(s.casefold() in text for s in anys):
+    if anys and not any(norm(s) in text for s in anys):
         problems.append(f"bunlardan hicbiri yok: {anys}")
-    problems += [f"yasak: {s!r}" for s in case.get("none", []) if s.casefold() in text]
+    problems += [f"yasak: {s!r}" for s in case.get("none", []) if norm(s) in text]
+    if not _trace:
+        problems.append("model araci hic cagirmadi")
     return problems, answer
 
 
 async def main(runs: int) -> None:
-    total_ok = total = 0
+    total_ok = total_valid = total_skipped = 0
     for case in CASES:
-        ok = 0
+        ok = skipped = 0
         failures = []
         for _ in range(runs):
             try:
                 problems, answer = await run_case(case)
             except Exception as exc:  # noqa: BLE001 - eval aracı, hata da bir sonuçtur
                 problems, answer = [f"hata: {type(exc).__name__}"], ""
-            if problems:
-                failures.append((problems, answer))
+            trace = list(_trace)
+            if _state["infra_error"]:
+                skipped += 1
+            elif problems:
+                failures.append((problems, answer, trace))
             else:
                 ok += 1
+        valid = runs - skipped
         total_ok += ok
-        total += runs
-        print(f"{ok}/{runs}  {case['q']}")
-        for problems, answer in failures[:2]:
+        total_valid += valid
+        total_skipped += skipped
+        note = f"  (altyapi hatasi nedeniyle atlanan: {skipped})" if skipped else ""
+        print(f"{ok}/{valid}  {case['q']}{note}")
+        for problems, answer, trace in failures[:2]:
             print(f"      {problems}")
             print(f"      cevap: {answer[:160]!r}")
-    print(f"\nGENEL: {total_ok}/{total} (%{100 * total_ok // total})")
+            for line in trace[:3] or ["(arac cagrisi yok)"]:
+                print(f"      arac: {line}")
+    if total_valid:
+        print(f"\nGENEL: {total_ok}/{total_valid} (%{100 * total_ok // total_valid})")
+    print(f"Atlanan (altyapi): {total_skipped}")
 
 
 if __name__ == "__main__":

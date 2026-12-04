@@ -108,3 +108,26 @@ async def test_forcing_can_be_disabled(monkeypatch):
     await assistant.chat_with_tools(BASE)
 
     assert gen.await_args.kwargs["tool_choice"] == "auto"
+
+
+async def test_empty_answer_is_retried_once_without_tools(monkeypatch):
+    gen = AsyncMock(side_effect=[msg("   "), msg("Tamam")])
+    monkeypatch.setattr(assistant, "generate_with_tools", gen)
+
+    assert await assistant.chat_with_tools(BASE) == "Tamam"
+    assert gen.await_count == 2
+    assert gen.await_args.kwargs["tool_choice"] == "none"
+
+
+async def test_final_answer_request_includes_a_nudge(monkeypatch):
+    async def fake(messages, tools, tool_choice="auto"):
+        return msg("final") if tool_choice == "none" else msg(calls=[call()])
+
+    gen = AsyncMock(side_effect=fake)
+    monkeypatch.setattr(assistant, "generate_with_tools", gen)
+    monkeypatch.setattr(assistant, "execute_tool", AsyncMock(return_value="{}"))
+
+    assert await assistant.chat_with_tools(BASE) == "final"
+
+    last_messages = gen.await_args_list[-1].args[0]
+    assert last_messages[-1] == {"role": "user", "content": assistant.FINAL_NUDGE}

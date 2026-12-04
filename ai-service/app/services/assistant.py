@@ -8,12 +8,28 @@ from app.services.tools import TOOL_DEFINITIONS, execute_tool
 
 logger = logging.getLogger(__name__)
 
+FINAL_NUDGE = (
+    "You have used all available tool calls. Answer the user's question now in plain "
+    "text, using only the information in the tool results above. If nothing was "
+    "found, say so."
+)
+
 
 def _require_text(message) -> str:
     content = (message.content or "").strip()
     if not content:
         raise AIEmptyResponseError()
     return content
+
+
+async def _text_or_retry(message, working: list[dict]) -> str:
+    """Boş metin gelirse bir kez, araçsız olarak yeniden ister."""
+    content = (message.content or "").strip()
+    if content:
+        return content
+    logger.warning("Model returned empty text, retrying once without tools")
+    retry = await generate_with_tools(working, TOOL_DEFINITIONS, tool_choice="none")
+    return _require_text(retry)
 
 
 def _assistant_tool_message(message, calls) -> dict:
@@ -50,7 +66,7 @@ async def chat_with_tools(messages: list[dict]) -> str:
         )
         calls = message.tool_calls or []
         if not calls:
-            return _require_text(message)
+            return await _text_or_retry(message, working)
 
         logger.info("Model requested %d tool call(s)", len(calls))
         working.append(_assistant_tool_message(message, calls))
@@ -64,5 +80,6 @@ async def chat_with_tools(messages: list[dict]) -> str:
             working.append({"role": "tool", "tool_call_id": call.id, "content": result})
 
     logger.warning("Tool round limit reached, requesting final answer without tools")
+    working.append({"role": "user", "content": FINAL_NUDGE})
     final = await generate_with_tools(working, TOOL_DEFINITIONS, tool_choice="none")
-    return _require_text(final)
+    return await _text_or_retry(final, working)
