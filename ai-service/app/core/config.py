@@ -29,6 +29,16 @@ class Settings(BaseSettings):
     AI_MAX_TOOL_ROUNDS: int = 4
     AI_MAX_TOOL_CALLS_PER_ROUND: int = 3
     AI_FORCE_TOOL_FIRST_ROUND: bool = True
+    EMBEDDING_MODEL: str = "nvidia/nemotron-3.5-embed-8b"
+    EMBEDDING_DIMENSIONS: int = 4096
+    AI_DB_HOST: str = "localhost"
+    AI_DB_PORT: int = 5432
+    AI_DB_NAME: str = "ai_db"
+    AI_DB_USER: str = "ai"
+    AI_DB_PASSWORD: str = ""
+    AI_SEMANTIC_SEARCH_ENABLED: bool = True
+    AI_SEMANTIC_MIN_SCORE: float = 0.20
+    AI_SEMANTIC_RELATIVE_MARGIN: float = 0.06
 
     model_config = SettingsConfigDict(
         env_file=".env",

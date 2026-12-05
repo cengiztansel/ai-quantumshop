@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 
 from app.api.deps import rate_limited_identity
-from app.core.prompts import SHOP_ASSISTANT_SYSTEM
+from app.core.prompts import get_system_prompt
 from app.core.redis import get_redis
 from app.services.history import append_turn, load_history
 from app.services.assistant import chat_with_tools
@@ -44,7 +44,7 @@ async def chat(
 
     history = await load_history(redis, identity, session_id)
     messages = [
-        {"role": "system", "content": SHOP_ASSISTANT_SYSTEM},
+        {"role": "system", "content": get_system_prompt()},
         *history,
         {"role": "user", "content": request.message},
     ]

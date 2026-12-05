@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: ai-db
+  namespace: quantumshop
+
+spec:
+  replicas: 1
+
+  strategy:
+    type: Recreate
+
+  selector:
+    matchLabels:
+      app: ai-db
+
+  template:
+    metadata:
+      labels:
+        app: ai-db
+
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg16
+          args: ["-c", "shared_buffers=32MB", "-c", "max_connections=20"]
+
+          ports:
+            - containerPort: 5432
+
+          env:
+            - name: POSTGRES_DB
+              value: ai_db
+
+            - name: POSTGRES_USER
+              value: ai
+
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ai-db-secret
+                  key: AI_DB_PASSWORD
+
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "ai", "-d", "ai_db"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "ai", "-d", "ai_db"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 5
+
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+
+      volumes:
+        - name: data
+          emptyDir: {}

@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: ai-service
-          image: cengiztansel/ai-service:v5
+          image: cengiztansel/ai-service:v6
           imagePullPolicy: Always
 
           securityContext:
@@ -65,6 +65,11 @@ spec:
                 secretKeyRef:
                   name: nvidia-api-secret
                   key: NVIDIA_API_KEY
+            - name: AI_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ai-db-secret
+                  key: AI_DB_PASSWORD
 
           resources:
             requests:

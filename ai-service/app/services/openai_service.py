@@ -1,5 +1,7 @@
 import logging
 import time
+from contextlib import contextmanager
+from typing import Literal
 
 from openai import (
     APIConnectionError,
@@ -17,6 +19,7 @@ from app.core.exceptions import (
     AIAuthenticationError,
     AIConnectionError,
     AIEmptyResponseError,
+    AIInvalidResponseError,
     AIRateLimitError,
     AIServiceError,
     AITimeoutError,
@@ -31,6 +34,33 @@ client = AsyncOpenAI(
     timeout=settings.NVIDIA_TIMEOUT_SECONDS,
     max_retries=settings.NVIDIA_MAX_RETRIES,  # SDK 429/5xx/bağlantı hatalarında kendisi dener
 )
+
+
+@contextmanager
+def _provider_errors():
+    """Sağlayıcı (SDK) hatalarını kendi AIServiceError sınıflarımıza çevirir."""
+    start = time.perf_counter()
+    try:
+        yield
+    except AuthenticationError as exc:
+        logger.error("NVIDIA auth failed (check API key) request_id=%s", exc.request_id)
+        raise AIAuthenticationError() from exc
+    except RateLimitError as exc:
+        logger.warning("NVIDIA rate limit hit request_id=%s", exc.request_id)
+        raise AIRateLimitError() from exc
+    except APITimeoutError as exc:  # APIConnectionError'ın alt sınıfı, önce yakalanmalı
+        logger.warning(
+            "NVIDIA timeout after %.0f ms", (time.perf_counter() - start) * 1000
+        )
+        raise AITimeoutError() from exc
+    except APIConnectionError as exc:
+        logger.error("NVIDIA connection error: %s", type(exc.__cause__).__name__)
+        raise AIConnectionError() from exc
+    except APIStatusError as exc:
+        logger.error(
+            "NVIDIA returned HTTP %s request_id=%s", exc.status_code, exc.request_id
+        )
+        raise AIServiceError() from exc
 
 
 async def _call_model(
@@ -59,27 +89,8 @@ async def _call_model(
         kwargs["tools"] = tools
         kwargs["tool_choice"] = tool_choice
 
-    try:
+    with _provider_errors():
         response = await client.chat.completions.create(**kwargs)
-    except AuthenticationError as exc:
-        logger.error("NVIDIA auth failed (check API key) request_id=%s", exc.request_id)
-        raise AIAuthenticationError() from exc
-    except RateLimitError as exc:
-        logger.warning("NVIDIA rate limit hit request_id=%s", exc.request_id)
-        raise AIRateLimitError() from exc
-    except APITimeoutError as exc:  # APIConnectionError'ın alt sınıfı, önce yakalanmalı
-        logger.warning(
-            "NVIDIA timeout after %.0f ms", (time.perf_counter() - start) * 1000
-        )
-        raise AITimeoutError() from exc
-    except APIConnectionError as exc:
-        logger.error("NVIDIA connection error: %s", type(exc.__cause__).__name__)
-        raise AIConnectionError() from exc
-    except APIStatusError as exc:
-        logger.error(
-            "NVIDIA returned HTTP %s request_id=%s", exc.status_code, exc.request_id
-        )
-        raise AIServiceError() from exc
 
     latency_ms = (time.perf_counter() - start) * 1000
 
@@ -136,6 +147,35 @@ async def generate_with_tools(
         )
         choice = await _call_model(messages, tools=tools, tool_choice="auto")
     return choice.message
+
+
+async def embed_texts(
+    texts: list[str], input_type: Literal["query", "passage"]
+) -> list[list[float]]:
+    """Metinleri vektörlere çevirir. Sorgular 'query', saklanan belgeler 'passage' olmalı."""
+    start = time.perf_counter()
+    with _provider_errors():
+        response = await client.embeddings.create(
+            model=settings.EMBEDDING_MODEL,
+            input=texts,
+            encoding_format="float",
+            extra_body={"input_type": input_type, "truncate": "END"},
+        )
+
+    vectors = [d.embedding for d in sorted(response.data, key=lambda d: d.index)]
+    if len(vectors) != len(texts) or any(
+        len(v) != settings.EMBEDDING_DIMENSIONS for v in vectors
+    ):
+        logger.error("Embedding response has unexpected shape")
+        raise AIInvalidResponseError()
+
+    logger.info(
+        "NVIDIA embedding ok model=%s texts=%d latency_ms=%.0f",
+        settings.EMBEDDING_MODEL,
+        len(texts),
+        (time.perf_counter() - start) * 1000,
+    )
+    return vectors
 
 
 async def generate_response(message: str) -> str:

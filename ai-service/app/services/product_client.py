@@ -131,3 +131,31 @@ async def search_products(
 async def get_product(product_id: int) -> dict:
     data = await _get_json(f"/api/v1/products/{product_id}")
     return _to_public(data)
+
+
+async def list_active_products(page_size: int = 100) -> list[dict]:
+    """Tüm aktif ürünleri sayfa sayfa çeker (indeksleme için)."""
+    products: list[dict] = []
+    for page in range(1000):  # sonsuz döngüye karşı üst sınır
+        data = await _get_json(
+            "/api/v1/products", {"active": "true", "page": page, "size": page_size}
+        )
+        content = data.get("content", [])
+        products.extend(_to_public(p) for p in content)
+        if data.get("last", True) or not content:
+            break
+    return products
+
+
+async def get_products_by_ids(ids: list[int]) -> list[dict]:
+    """Verilen id'lerin güncel (fiyat/stok) verisini döndürür; bulunamayan ve pasif ürünler atlanır."""
+
+    async def fetch_one(product_id: int) -> dict | None:
+        try:
+            data = await _get_json(f"/api/v1/products/{product_id}")
+        except ProductNotFoundError:
+            return None
+        return _to_public(data) if data.get("active") is True else None
+
+    results = await asyncio.gather(*(fetch_one(i) for i in ids))
+    return [p for p in results if p is not None]

@@ -12,7 +12,7 @@ import asyncio
 import re
 import sys
 
-from app.core.prompts import SHOP_ASSISTANT_SYSTEM
+from app.core.prompts import get_system_prompt
 from app.services import assistant
 
 CASES = [
@@ -30,6 +30,23 @@ CASES = [
     {"q": "Televizyon var mı?", "any": ["Samsung", "Sony"]},
     {"q": "iPhone 15 fiyatı nedir?", "any": ["42999"]},
     {"q": "Samsung 980 Pro SSD var mı?", "none": ["4199"]},
+    # Anlamsal sorular (RAG'dan önce/sonra karşılaştırmak için)
+    {"q": "Gürültü engelleyen bir kulaklık arıyorum", "any": ["Sony WH-1000XM5"]},
+    {"q": "Bilgisayarım için bir fare önerir misin?", "any": ["MX Master"]},
+    {"q": "Oyun oynamak için ne önerirsiniz?", "any": ["PlayStation", "UltraGear", "G Pro"]},
+    {
+        "q": "Buzdolabı var mı?",
+        "any": ["yok", "bulunmuyor", "bulunamadı", "bulunmamaktadır", "mevcut değil", "no products", "not available"],
+        "none": ["Based on", "According to", "there are no"],
+    },
+    {
+        "q": "Bisiklet satıyor musunuz?",
+        "any": ["yok", "bulunmuyor", "bulunamadı", "bulunmamaktadır", "mevcut değil", "no products", "not available", "satmıyoruz", "satılmıyor"],
+        "none": ["Based on", "According to", "there are no"],
+    },
+    {"q": "Müzik dinlemek için ne önerirsiniz?", "any": ["Sony WH-1000XM5"]},
+    {"q": "Dizüstü bilgisayar arıyorum", "any": ["Lenovo IdeaPad"]},
+    {"q": "Kablosuz fare fiyatı nedir?", "any": ["3899"]},
 ]
 
 _original_execute = assistant.execute_tool
@@ -57,7 +74,7 @@ async def run_case(case):
     _state["infra_error"] = False
     answer = await assistant.chat_with_tools(
         [
-            {"role": "system", "content": SHOP_ASSISTANT_SYSTEM},
+            {"role": "system", "content": get_system_prompt()},
             {"role": "user", "content": case["q"]},
         ]
     )

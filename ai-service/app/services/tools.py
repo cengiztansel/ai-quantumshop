@@ -1,14 +1,25 @@
 import json
 import logging
 import time
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
-from app.services import product_client
+from app.core.config import settings
+from app.core.exceptions import AIServiceError
+from app.services import product_client, semantic_search
 from app.services.product_client import ProductNotFoundError, ProductServiceError
+from app.services.vector_store import VectorStoreError
 
 logger = logging.getLogger(__name__)
+
+SEMANTIC_TOOL_NAME = "semantic_search_products"
 
 # Yalnızca okuma araçları. Oluşturma/güncelleme/silme asla burada olmaz.
 TOOL_DEFINITIONS = [
@@ -17,10 +28,12 @@ TOOL_DEFINITIONS = [
         "function": {
             "name": "search_products",
             "description": (
-                "Search the QuantumShop catalog. Use for any question about available "
-                "products, prices, price ranges or stock. Only active products are returned. "
-                "Without 'sort' results come in arbitrary order and may be incomplete: "
-                "for 'cheapest' or 'most expensive' questions you MUST set sort and limit=1."
+                "Search the QuantumShop catalog by literal keyword, price range or "
+                "stock. Use for exact brand or product names, price limits, stock "
+                "filters, and cheapest or most expensive questions. Only active "
+                "products are returned. Without 'sort' results come in arbitrary "
+                "order and may be incomplete: for 'cheapest' or 'most expensive' "
+                "questions you MUST set sort and limit=1."
             ),
             "parameters": {
                 "type": "object",
@@ -46,6 +59,31 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": SEMANTIC_TOOL_NAME,
+            "description": (
+                "Find products by meaning rather than exact words. Use for descriptive "
+                "or use-case requests, categories, synonyms and other languages, e.g. "
+                "'noise cancelling headphones', 'a mouse for my computer', 'something "
+                "for gaming'. Returns the most relevant active products with a "
+                "'relevance' score (0 to 1; about 0.5 or more is strong, 0.25 to 0.5 "
+                "plausible, lower is weak). It does not filter by price or stock."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "What the customer is looking for, as a short natural phrase",
+                    },
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "get_product",
             "description": (
                 "Get details, price and stock of one product by its numeric id "
@@ -59,6 +97,13 @@ TOOL_DEFINITIONS = [
         },
     },
 ]
+
+
+def get_tool_definitions() -> list[dict]:
+    """Modele sunulan araçlar; anlamsal arama kapalıysa o araç listede olmaz."""
+    if settings.AI_SEMANTIC_SEARCH_ENABLED:
+        return TOOL_DEFINITIONS
+    return [t for t in TOOL_DEFINITIONS if t["function"]["name"] != SEMANTIC_TOOL_NAME]
 
 
 class SearchArgs(BaseModel):
@@ -82,6 +127,13 @@ class SearchArgs(BaseModel):
         return self
 
 
+class SemanticArgs(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
+    limit: int = Field(default=5, ge=1, le=10)
+
+
 class GetProductArgs(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -99,6 +151,9 @@ async def _run(name: str, args: dict) -> dict:
             sort=a.sort,
             limit=a.limit,
         )
+    if name == SEMANTIC_TOOL_NAME and settings.AI_SEMANTIC_SEARCH_ENABLED:
+        a = SemanticArgs.model_validate(args)
+        return await semantic_search.find_similar(a.query, a.limit)
     if name == "get_product":
         a = GetProductArgs.model_validate(args)
         return await product_client.get_product(a.product_id)
@@ -128,6 +183,12 @@ async def execute_tool(name: str, raw_arguments: str) -> str:
         result = {
             "error": "product catalog is temporarily unavailable",
             "hint": "Do not call tools again. Tell the user the catalog is temporarily unavailable.",
+        }
+    except (AIServiceError, VectorStoreError):
+        status = "semantic_unavailable"
+        result = {
+            "error": "semantic search is temporarily unavailable",
+            "hint": "Use search_products with ONE short keyword instead.",
         }
 
     logger.info(

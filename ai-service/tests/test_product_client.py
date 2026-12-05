@@ -183,3 +183,47 @@ async def test_sorted_or_complete_results_have_no_incomplete_note(install):
 
     install(lambda request: httpx2.Response(200, json=PAGE))
     assert "note" not in await product_client.search_products()
+
+
+async def test_list_active_products_follows_pages(install):
+    def handler(request):
+        page = int(request.url.params["page"])
+        item = {**PAGE["content"][0], "id": page + 1}
+        return httpx2.Response(200, json={"content": [item], "last": page == 1})
+
+    install(handler)
+    products = await product_client.list_active_products(page_size=1)
+
+    assert [p["id"] for p in products] == [1, 2]
+
+
+async def test_list_active_products_asks_only_for_active_ones(install):
+    seen = {}
+
+    def handler(request):
+        seen["params"] = dict(request.url.params)
+        return httpx2.Response(200, json={"content": [], "last": True})
+
+    install(handler)
+    assert await product_client.list_active_products() == []
+    assert seen["params"]["active"] == "true"
+
+
+async def test_get_products_by_ids_skips_missing_and_inactive(install):
+    def handler(request):
+        product_id = int(request.url.path.rsplit("/", 1)[1])
+        if product_id == 1:
+            return httpx2.Response(404)
+        item = {**PAGE["content"][0], "id": product_id, "active": product_id != 3}
+        return httpx2.Response(200, json=item)
+
+    install(handler)
+    products = await product_client.get_products_by_ids([1, 2, 3, 4])
+
+    assert [p["id"] for p in products] == [2, 4]
+
+
+async def test_get_products_by_ids_propagates_service_errors(install):
+    install(lambda request: httpx2.Response(500))
+    with pytest.raises(ProductServiceError):
+        await product_client.get_products_by_ids([1])

@@ -4,7 +4,7 @@ import logging
 from app.core.config import settings
 from app.core.exceptions import AIEmptyResponseError
 from app.services.openai_service import generate_with_tools
-from app.services.tools import TOOL_DEFINITIONS, execute_tool
+from app.services.tools import execute_tool, get_tool_definitions
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ async def _text_or_retry(message, working: list[dict]) -> str:
     if content:
         return content
     logger.warning("Model returned empty text, retrying once without tools")
-    retry = await generate_with_tools(working, TOOL_DEFINITIONS, tool_choice="none")
+    retry = await generate_with_tools(working, get_tool_definitions(), tool_choice="none")
     return _require_text(retry)
 
 
@@ -62,7 +62,7 @@ async def chat_with_tools(messages: list[dict]) -> str:
             else "auto"
         )
         message = await generate_with_tools(
-            working, TOOL_DEFINITIONS, tool_choice=choice
+            working, get_tool_definitions(), tool_choice=choice
         )
         calls = message.tool_calls or []
         if not calls:
@@ -81,5 +81,5 @@ async def chat_with_tools(messages: list[dict]) -> str:
 
     logger.warning("Tool round limit reached, requesting final answer without tools")
     working.append({"role": "user", "content": FINAL_NUDGE})
-    final = await generate_with_tools(working, TOOL_DEFINITIONS, tool_choice="none")
+    final = await generate_with_tools(working, get_tool_definitions(), tool_choice="none")
     return await _text_or_retry(final, working)
