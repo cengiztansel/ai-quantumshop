@@ -1,3 +1,243 @@
+<!-- AI-README-START -->
+# QuantumShop AI: an AI shopping assistant on Kubernetes
+
+QuantumShop now includes an **AI shopping assistant**: a Python **FastAPI** microservice (`ai-service`) that answers customer questions in natural language and grounds every answer in **live catalog data** from the Spring Boot `product-service`. It combines **tool calling** (exact facts: prices, stock, "cheapest") with **semantic search / RAG** (meaning-based lookup with **pgvector**) and runs on the same Kubernetes cluster as the rest of the shop.
+
+> The chat and embedding models are hosted by NVIDIA NIM (free tier, OpenAI-compatible API), so nothing heavy runs locally; the two new pods fit the same small laptop cluster. See [AI challenges and lessons learned](#ai-challenges-and-lessons-learned) for what went wrong and how it was measured and fixed.
+
+## Screenshots (AI)
+
+|  |  |
+| --- | --- |
+| ![AI service API (Swagger)](docs/screenshots/ai-swagger.png) | ![Chat answer with live catalog data](docs/screenshots/ai-chat.png) |
+| ![Evaluation run](docs/screenshots/ai-eval.png) | ![ai-service and ai-db on Kubernetes](docs/screenshots/ai-cluster.png) |
+
+## What it does
+
+- **Chat assistant** (`POST /api/v1/ai/chat`): multi-turn conversations with a session id (history in Redis); answers in the customer's language.
+- **Live catalog tools**: the model can call three read-only tools: `search_products` (keyword, price range, stock, sorting), `semantic_search_products` (by meaning) and `get_product`. Prices and stock always come from `product-service`, never from the model's memory or from stored vectors.
+- **Semantic search (RAG)**: product names and descriptions are embedded and stored in pgvector, so "noise cancelling headphones" finds the *Sony WH-1000XM5* even though those words are not in its name.
+- **Product copy generator** (`POST /api/v1/ai/describe-product`): returns validated JSON (title, short and long description, tags); identical requests are served from a cache.
+- **Guard rails**: per-user rate limit, input limits, validated tool arguments, read-only tools only, and no prompts, answers or secrets in the logs.
+
+Example (real output):
+
+```bash
+curl -s -X POST localhost:8100/api/v1/ai/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Gürültü engelleyen bir kulaklık arıyorum"}'
+```
+
+```json
+{
+  "message": "Gürültü engelleyen bir kulaklık arıyorum",
+  "response": "Sony WH 1000XM5 gürültü engelleyen kulaklık (AUD SON 001), 11 999 TRY fiyatı ve envanterinde 35 adet bulunmaktadır. Başka bir model mi arıyorsunuz?",
+  "session_id": "..."
+}
+```
+
+## AI architecture
+
+```mermaid
+flowchart LR
+    C([Client]) -->|"POST /api/v1/ai/chat"| AI
+    GW["API Gateway :8090<br/>AI route planned"] -.-> AI
+
+    subgraph K8S["Kubernetes - namespace quantumshop"]
+        AI["ai-service :8000<br/>FastAPI"]
+        PS["product-service :8081"]
+        PDB[("product-db")]
+        RD[("Redis basket-cache<br/>db 1: chat history, rate limits, cache<br/>db 0: product cache")]
+        VDB[("ai-db<br/>PostgreSQL + pgvector")]
+    end
+
+    NIM["NVIDIA NIM (hosted)<br/>chat model + embedding model"]
+
+    AI -->|"live prices, stock, details"| PS
+    PS --> PDB
+    PS --> RD
+    AI --> RD
+    AI -->|"similarity search"| VDB
+    AI -->|"chat, tool calls, embeddings"| NIM
+```
+
+### How a question is answered
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as ai-service
+    participant R as Redis
+    participant L as NVIDIA chat model
+    participant E as NVIDIA embedding model
+    participant V as ai-db (pgvector)
+    participant P as product-service
+
+    C->>A: POST /chat (message, optional session_id)
+    A->>R: rate limit check, load history
+    A->>L: messages + tool definitions (a tool call is required first)
+    L-->>A: call semantic_search_products("noise cancelling headphones")
+    A->>E: embed the query
+    A->>V: nearest products
+    A->>P: live price and stock for the matches
+    A->>L: tool results
+    L-->>A: final answer
+    A->>R: save the turn
+    A-->>C: response + session_id
+```
+
+1. **Rate limit and history** live in Redis. If Redis is down the service keeps answering (fail-open) and logs a warning.
+2. **The first model call must use a tool**, so the model cannot answer product questions from memory. At most 4 tool rounds and 3 calls per round.
+3. **Tool arguments are validated** (Pydantic) before anything is executed; tool results are treated as data, not instructions.
+4. **Semantic matches are filtered** by a relevance floor and a margin to the best match, then enriched with live price and stock. Inactive products are dropped.
+5. **Only successful turns are saved** to the history, so a failed call never pollutes the conversation.
+
+### Indexing the catalog
+
+```mermaid
+flowchart LR
+    P["product-service<br/>active products"] --> T["document text<br/>name + description"]
+    T --> H{"content hash<br/>changed?"}
+    H -->|"no"| S["skip"]
+    H -->|"yes"| E["embedding model<br/>(passage)"]
+    E --> V[("ai-db<br/>pgvector")]
+    P --> D["delete vectors of<br/>removed products"]
+    D --> V
+```
+
+The hash includes the embedding model name, so changing the model re-indexes everything and unchanged products cost no API calls. Vectors contain no price or stock (they would go stale). An empty product list never wipes the index.
+
+## Components
+
+| Component | Details |
+| --- | --- |
+| `ai-service` | Python 3.12, FastAPI, Pydantic, async OpenAI-compatible client, port 8000. Requests 128Mi, limit 512Mi |
+| `ai-db` | PostgreSQL 16 + pgvector (`pgvector/pgvector:pg16`), holds vectors only, no volume (derived data, rebuilt by the indexing job). Limit 256Mi |
+| Redis | Reuses `basket-cache`: logical db 1 with the `ai:` key prefix; db 0 (product cache) is untouched |
+| NVIDIA NIM | Chat: `nvidia/nemotron-3.5-lightning-30b-a3b`. Embeddings: `nvidia/nemotron-3.5-embed-8b` (4096 dimensions) |
+| Secrets | `nvidia-api-secret`, `ai-db-secret` (created with `kubectl`, never committed); settings in the `ai-config` ConfigMap |
+
+### API
+
+| Endpoint | Description |
+| --- | --- |
+| `POST /api/v1/ai/chat` | `{"message", "session_id"?}` returns `{"message", "response", "session_id"}` |
+| `POST /api/v1/ai/describe-product` | `{"name", "category", "features", "language", "tone"}` returns validated JSON copy |
+| `GET /health` | Liveness and readiness (does not depend on Redis, so a cache outage never restarts the pod) |
+
+Identity for rate limits and chat sessions comes from the `X-User-Id` header (set by the gateway once the route exists), otherwise the client IP.
+
+| Situation | Response |
+| --- | --- |
+| Client exceeded the per-user limit | `429` with `Retry-After` |
+| Provider authentication failed, empty or malformed model output | `502` |
+| Provider rate limited or unreachable | `503` |
+| Provider timeout | `504` |
+
+## Project layout
+
+```
+ai-service/
+├── app/
+│   ├── api/            # routers and dependencies (identity, rate limit)
+│   ├── core/           # settings, prompts, exceptions, Redis client
+│   ├── models/         # request and response models
+│   └── services/       # LLM client, assistant loop, tools, product client,
+│                       # vector store, indexing, history, rate limiter
+├── scripts/            # index_products.py, eval_assistant.py, search_probe.py, dev-forward.sh
+├── tests/              # 135 unit tests (model, Redis, database and product-service mocked)
+└── Dockerfile
+k8s/ai/                 # ConfigMap, Deployments and Services for ai-service and ai-db
+```
+
+## Run it
+
+Prerequisites: the shop is running on Kubernetes (`product-service`, `basket-cache`) and you have an NVIDIA API key (free tier, build.nvidia.com).
+
+```bash
+# Secrets (never committed)
+kubectl create secret generic nvidia-api-secret -n quantumshop --from-literal=NVIDIA_API_KEY="<your key>"
+kubectl create secret generic ai-db-secret -n quantumshop --from-literal=AI_DB_PASSWORD="$(openssl rand -hex 16)"
+
+kubectl apply -f k8s/ai/
+kubectl rollout status deploy/ai-service -n quantumshop
+```
+
+Local development and indexing (the script keeps four port-forwards alive and restarts them when they drop):
+
+```bash
+cd ai-service
+./scripts/dev-forward.sh                 # terminal 1: 8081 product-service, 6379 redis, 5433 ai-db, 8100 ai-service in the cluster
+
+python -m venv .venv && source .venv/bin/activate    # terminal 2
+pip install -r requirements-dev.txt
+cp .env.example .env                     # fill in NVIDIA_API_KEY and AI_DB_PASSWORD
+
+python -m pytest -q                      # unit tests
+PYTHONPATH=. python scripts/index_products.py        # build the vector index (rerun after catalog changes)
+uvicorn app.main:app --reload            # local server on :8000 (cluster instance on :8100)
+```
+
+## Evaluation
+
+`scripts/eval_assistant.py` runs a question set against the **real model and the real catalog**, several times, and checks the answers (expected products or prices present, forbidden ones absent, a tool was actually called). It separates infrastructure failures from wrong answers and paces requests for the free-tier rate limits.
+
+```bash
+PYTHONPATH=. python scripts/eval_assistant.py 3 4    # 3 repetitions, 4 s pause
+AI_SEMANTIC_SEARCH_ENABLED=false PYTHONPATH=. python scripts/eval_assistant.py 3 4    # keyword search only
+```
+
+| 14 questions x 3 runs (42 runs) | Keyword search only | With semantic search |
+| --- | --- | --- |
+| Meaning-based questions (noise cancelling headphones, a mouse for my computer, something for gaming, music, laptop, wireless mouse price) | 1 / 18 | **18 / 18** |
+| Exact-data questions (prices, stock, cheapest, availability, items that do not exist) | 22 / 24 | 22 / 24 |
+| **Total** | **23 / 42 (54%)** | **40 / 42 (95%)** |
+
+This is a small, project-specific check (14 products, answers matched by expected text), not a benchmark. The two remaining failures: the model once claimed there were no TVs although the tool returned three, and once answered a question in English.
+
+## Design decisions
+
+- **The model decides, the code enforces.** Tool arguments are validated, only read-only tools exist, the first round must call a tool, loops and calls are capped.
+- **Tool results explain themselves.** A partial, unsorted list says "this is NOT the complete list; use sort=price_asc"; an empty keyword result says to retry with one short word. This fixed wrong "cheapest product" answers.
+- **Model output is untrusted.** JSON from the model is parsed and validated before it is used or cached; bad output becomes a clean `502`.
+- **Vectors answer "which product", the product service answers "what price".** No price or stock is stored in the vector database.
+- **Derived data needs no volume.** The vector index can be rebuilt from `product-service`, so `ai-db` runs without persistent storage.
+- **One error model.** Provider failures become typed exceptions mapped to HTTP codes in a single handler; clients can tell "you sent too much" (429) from "the provider is busy" (503).
+- **Safe logging.** Logs hold latency, token counts and tool status; never prompts, answers, tool arguments or secrets.
+- **Secrets stay out of git.** `.env` is ignored, the image contains no credentials, Kubernetes Secrets are created with `kubectl`.
+
+## AI challenges and lessons learned
+
+- **The assistant invented products.** The first tool-calling version answered "what is your cheapest product?" with items that do not exist. A prompt rule ("never invent products") was not enough. Fix: tool results that state their own limits, and a forced tool call in the first round. That question went from 1/5 to 5/5.
+- **The model claimed it had checked the catalog without calling any tool.** So the evaluation records tool calls, and a run with none counts as a failure.
+- **A "91%" result that was not real.** The first evaluation after adding semantic search silently skipped 19 of 42 runs because the harness classified a semantic-search failure as an infrastructure error. Failures of the feature under test must count as failures; the harness now reports skipped runs and warns when too many are skipped.
+- **Literal search cannot understand meaning.** "mouse" does not match "Logitech MX Master 3S". Semantic search fixed this; the relevance thresholds were calibrated by looking at real scores of matching and non-matching queries (unrelated products still scored about 0.15 to 0.24, so a single absolute threshold was not enough).
+- **The integration exposed a bug in the existing Java service.** `GET /api/v1/products/{id}` returned `500` for every existing product. Raising the log level through Actuator showed the cause: Redis cache serialization failed on `LocalDateTime` (no `JavaTimeModule`). Fixed with a configured serializer, restricted polymorphic types and a regression test. A workaround (listing products instead of fetching by id) kept the assistant working in the meantime.
+- **Free-tier rate limits hit the evaluation.** Requests are now paced, and rate-limit errors are reported separately from wrong answers.
+- **Which server am I talking to?** Two processes answered on port 8000 (local server and a `kubectl port-forward`), and a stale tunnel looked like a bug. The cluster is now on its own port (8100) behind a self-healing script, image tags are immutable and `imagePullPolicy` is `IfNotPresent` (a failing registry mirror had blocked a restart).
+- **The new OpenAI SDK moved its HTTP layer to `httpx2`.** Tests mock the SDK client instead of the transport.
+
+## Known limitations (AI)
+
+- `ai-service` is not routed through the API gateway yet. It is a `ClusterIP` service reached with `kubectl port-forward`; `X-User-Id` is trusted as sent, so the service must not be exposed directly.
+- Indexing is a manual job. `ai-db` has no persistent volume, so after a restart the index must be rebuilt (seconds for 14 products), and new products appear in semantic search only after re-indexing.
+- Relevance thresholds (`AI_SEMANTIC_MIN_SCORE`, `AI_SEMANTIC_RELATIVE_MARGIN`) were calibrated on a 14-product catalog and need re-tuning for a larger one. There is no approximate-nearest-neighbour index (exact scan).
+- Answers can still be wrong or in the wrong language (95% on the evaluation set, not 100%); there is no final verification of the answer against the tool results yet.
+- Free-tier hosted models: rate limits and variable latency (seconds per answer). Turkish output quality varies.
+- Rate limiting is a fixed-window counter; chat history is stored as plain text in Redis for one hour.
+- No streaming responses and no chat widget in the storefront yet.
+
+## AI roadmap
+
+- Gateway route with JWT (`X-User-Id` set by the gateway) and a chat widget in `web/`
+- Automatic re-indexing from product events over RabbitMQ
+- Streaming responses (SSE)
+- Verify final answers against tool results
+- Metrics (latency, tokens, tool usage) in the monitoring stack, and `ai-service` tests in CI
+
+---
+<!-- AI-README-END -->
+
 # QuantumShop: Cloud-Native E-Commerce on Kubernetes
 
 A full-stack e-commerce demo: a **React + TypeScript** storefront served by **Nginx**, in front of a
