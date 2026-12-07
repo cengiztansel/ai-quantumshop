@@ -12,6 +12,7 @@ import asyncio
 import re
 import sys
 
+from app.core.exceptions import AIRateLimitError
 from app.core.prompts import get_system_prompt
 from app.services import assistant
 
@@ -51,13 +52,15 @@ CASES = [
 
 _original_execute = assistant.execute_tool
 _trace: list[str] = []
-_state = {"infra_error": False}
+_state = {"infra_error": False, "semantic_down": False}
 
 
 async def _traced(name, raw_arguments):
     result = await _original_execute(name, raw_arguments)
-    if "temporarily unavailable" in result:
+    if "product catalog is temporarily unavailable" in result:
         _state["infra_error"] = True
+    if "semantic search is temporarily unavailable" in result:
+        _state["semantic_down"] = True
     _trace.append(f"{name} {raw_arguments} -> {result[:150]}")
     return result
 
@@ -72,6 +75,7 @@ def norm(text: str) -> str:
 async def run_case(case):
     _trace.clear()
     _state["infra_error"] = False
+    _state["semantic_down"] = False
     answer = await assistant.chat_with_tools(
         [
             {"role": "system", "content": get_system_prompt()},
@@ -84,23 +88,30 @@ async def run_case(case):
     if anys and not any(norm(s) in text for s in anys):
         problems.append(f"bunlardan hicbiri yok: {anys}")
     problems += [f"yasak: {s!r}" for s in case.get("none", []) if norm(s) in text]
+    if _state["semantic_down"]:
+        problems.append("anlamsal arama kullanilamadi (basarisiz sayilir)")
     if not _trace:
         problems.append("model araci hic cagirmadi")
     return problems, answer
 
 
-async def main(runs: int) -> None:
+async def main(runs: int, pause: float) -> None:
     total_ok = total_valid = total_skipped = 0
     for case in CASES:
         ok = skipped = 0
         failures = []
         for _ in range(runs):
+            rate_limited = False
             try:
                 problems, answer = await run_case(case)
+            except AIRateLimitError:
+                rate_limited = True
+                problems, answer = ["nvidia hiz siniri"], ""
             except Exception as exc:  # noqa: BLE001 - eval aracı, hata da bir sonuçtur
                 problems, answer = [f"hata: {type(exc).__name__}"], ""
+            await asyncio.sleep(pause)
             trace = list(_trace)
-            if _state["infra_error"]:
+            if _state["infra_error"] or rate_limited:
                 skipped += 1
             elif problems:
                 failures.append((problems, answer, trace))
@@ -119,8 +130,15 @@ async def main(runs: int) -> None:
                 print(f"      arac: {line}")
     if total_valid:
         print(f"\nGENEL: {total_ok}/{total_valid} (%{100 * total_ok // total_valid})")
-    print(f"Atlanan (altyapi): {total_skipped}")
+    print(f"Atlanan (altyapi / hiz siniri): {total_skipped}")
+    if total_skipped > 0.1 * (total_valid + total_skipped):
+        print("UYARI: kosularin %10'undan fazlasi atlandi, bu olcume guvenme.")
 
 
 if __name__ == "__main__":
-    asyncio.run(main(int(sys.argv[1]) if len(sys.argv) > 1 else 3))
+    asyncio.run(
+        main(
+            int(sys.argv[1]) if len(sys.argv) > 1 else 3,
+            float(sys.argv[2]) if len(sys.argv) > 2 else 4.0,
+        )
+    )

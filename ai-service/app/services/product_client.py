@@ -128,7 +128,7 @@ async def search_products(
     return result
 
 
-async def get_product(product_id: int) -> dict:
+async def _get_product_via_endpoint(product_id: int) -> dict:
     data = await _get_json(f"/api/v1/products/{product_id}")
     return _to_public(data)
 
@@ -147,7 +147,7 @@ async def list_active_products(page_size: int = 100) -> list[dict]:
     return products
 
 
-async def get_products_by_ids(ids: list[int]) -> list[dict]:
+async def _get_products_via_endpoint(ids: list[int]) -> list[dict]:
     """Verilen id'lerin güncel (fiyat/stok) verisini döndürür; bulunamayan ve pasif ürünler atlanır."""
 
     async def fetch_one(product_id: int) -> dict | None:
@@ -159,3 +159,25 @@ async def get_products_by_ids(ids: list[int]) -> list[dict]:
 
     results = await asyncio.gather(*(fetch_one(i) for i in ids))
     return [p for p in results if p is not None]
+
+
+async def get_products_by_ids(ids: list[int]) -> list[dict]:
+    """Verilen id'lerin güncel (fiyat/stok) verisi; bulunamayan ve pasif ürünler atlanır.
+
+    Varsayılan olarak liste uç noktasını kullanır (by-id uç noktası şu an 500 veriyor).
+    PRODUCT_LOOKUP_BY_ID_ENDPOINT=true ile by-id uç noktasına dönülür.
+    """
+    if settings.PRODUCT_LOOKUP_BY_ID_ENDPOINT:
+        return await _get_products_via_endpoint(ids)
+    wanted = set(ids)
+    by_id = {p["id"]: p for p in await list_active_products() if p["id"] in wanted}
+    return [by_id[i] for i in ids if i in by_id]
+
+
+async def get_product(product_id: int) -> dict:
+    if settings.PRODUCT_LOOKUP_BY_ID_ENDPOINT:
+        return await _get_product_via_endpoint(product_id)
+    found = await get_products_by_ids([product_id])
+    if not found:
+        raise ProductNotFoundError()
+    return found[0]

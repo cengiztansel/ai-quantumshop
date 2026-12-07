@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     PRODUCT_SERVICE_URL: str = "http://localhost:8081"
     PRODUCT_SERVICE_TIMEOUT_SECONDS: float = 10.0
     PRODUCT_CURRENCY: str = "TRY"
+    PRODUCT_LOOKUP_BY_ID_ENDPOINT: bool = False
     AI_MAX_TOOL_ROUNDS: int = 4
     AI_MAX_TOOL_CALLS_PER_ROUND: int = 3
     AI_FORCE_TOOL_FIRST_ROUND: bool = True

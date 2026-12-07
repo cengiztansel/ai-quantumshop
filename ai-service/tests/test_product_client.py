@@ -1,6 +1,7 @@
 import httpx2
 import pytest
 
+from app.core.config import settings
 from app.services import product_client
 from app.services.product_client import ProductNotFoundError, ProductServiceError
 
@@ -80,7 +81,8 @@ async def test_result_exposes_only_public_fields(install):
     assert "createdAt" not in product and "active" not in product
 
 
-async def test_get_product_not_found(install):
+async def test_get_product_not_found(install, monkeypatch):
+    monkeypatch.setattr(settings, "PRODUCT_LOOKUP_BY_ID_ENDPOINT", True)
     install(lambda request: httpx2.Response(404, json={"message": "nope"}))
     with pytest.raises(ProductNotFoundError):
         await product_client.get_product(1)
@@ -209,7 +211,8 @@ async def test_list_active_products_asks_only_for_active_ones(install):
     assert seen["params"]["active"] == "true"
 
 
-async def test_get_products_by_ids_skips_missing_and_inactive(install):
+async def test_get_products_by_ids_skips_missing_and_inactive(install, monkeypatch):
+    monkeypatch.setattr(settings, "PRODUCT_LOOKUP_BY_ID_ENDPOINT", True)
     def handler(request):
         product_id = int(request.url.path.rsplit("/", 1)[1])
         if product_id == 1:
@@ -227,3 +230,39 @@ async def test_get_products_by_ids_propagates_service_errors(install):
     install(lambda request: httpx2.Response(500))
     with pytest.raises(ProductServiceError):
         await product_client.get_products_by_ids([1])
+
+
+LIST_PAGE = {
+    "content": [
+        {**PAGE["content"][0], "id": 4},
+        {**PAGE["content"][0], "id": 6},
+    ],
+    "last": True,
+}
+
+
+async def test_lookup_by_ids_uses_the_list_endpoint_by_default(install):
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, dict(request.url.params)))
+        return httpx2.Response(200, json=LIST_PAGE)
+
+    install(handler)
+    products = await product_client.get_products_by_ids([6, 99, 4])
+
+    assert [p["id"] for p in products] == [6, 4]  # girdi sırası, bilinmeyen atlanır
+    assert all(path == "/api/v1/products" for path, _ in seen)
+    assert seen[0][1]["active"] == "true"
+
+
+async def test_get_product_found_via_list(install):
+    install(lambda request: httpx2.Response(200, json=LIST_PAGE))
+    product = await product_client.get_product(4)
+    assert product["id"] == 4 and product["in_stock"] is True
+
+
+async def test_get_product_missing_via_list_is_not_found(install):
+    install(lambda request: httpx2.Response(200, json=LIST_PAGE))
+    with pytest.raises(ProductNotFoundError):
+        await product_client.get_product(99)
