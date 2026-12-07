@@ -79,9 +79,36 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(errorBody, HttpStatus.BAD_REQUEST);
     }
 */
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////
+private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+@ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+public ResponseEntity<Map<String, Object>> handleIntegrity(org.springframework.dao.DataIntegrityViolationException ex) {
+    log.warn("Veri bütünlüğü ihlali: {}", ex.getMostSpecificCause().getMessage());
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("timestamp", LocalDateTime.now());
+    body.put("status", 409);
+    body.put("error", "Conflict");
+    body.put("message", "The product violates a constraint (for example, the SKU already exists).");
+    return new ResponseEntity<>(body, HttpStatus.CONFLICT);
+}
+
+@ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+public ResponseEntity<Map<String, Object>> handleTypeMismatch(Exception ex) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("timestamp", LocalDateTime.now());
+    body.put("status", 400);
+    body.put("error", "Bad Request");
+    body.put("message", "Invalid parameter value.");
+    return new ResponseEntity<>(body, HttpStatus.BAD_REQUEST);
+}
+////////////////////////////////////////////////////////////////////////////////////////
+
     // 3. Genel Beklenmeyen Sistem Hataları (500)
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneralException(Exception ex) {
+        log.error("Beklenmeyen hata", ex); 
         Map<String, Object> errorBody = new HashMap<>();
         errorBody.put("timestamp", LocalDateTime.now());
         errorBody.put("status", HttpStatus.INTERNAL_SERVER_ERROR.value());
