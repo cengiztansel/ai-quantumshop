@@ -10,7 +10,7 @@ QuantumShop now includes an **AI shopping assistant**: a Python **FastAPI** micr
 |  |  |
 | --- | --- |
 | ![AI service API (Swagger)](docs/screenshots/ai-swagger.png) | ![Chat answer with live catalog data](docs/screenshots/ai-chat.png) |
-| ![Evaluation run](docs/screenshots/ai-eval.png) | ![ai-service and ai-db on Kubernetes](docs/screenshots/ai-cluster.png) |
+| ![ai-service and ai-db on Kubernetes](docs/screenshots/ai-cluster.png) |  |
 
 ## What it does
 
