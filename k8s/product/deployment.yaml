@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: product-service
-          image: cengiztansel/product-service:v12
+          image: cengiztansel/product-service:v13
           imagePullPolicy: Always
 
           startupProbe:
@@ -73,6 +73,15 @@ spec:
                 secretKeyRef:
                   name: postgres-secret
                   key: POSTGRES_PASSWORD
+
+            - name: EUREKA_CLIENT_SERVICEURL_DEFAULTZONE
+              value: "http://discovery-service:9090/eureka/"
+
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: gateway-jwt-secret
+                  key: JWT_SECRET
 
           resources:
             requests:
