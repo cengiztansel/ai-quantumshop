@@ -10,7 +10,10 @@ target/
 *.war
 *.class
 
+# IDE
+
 ### IntelliJ IDEA ###
+.idea/
 .idea/modules.xml
 .idea/jarRepositories.xml
 .idea/compiler.xml
@@ -19,7 +22,7 @@ target/
 *.iml
 *.ipr
 
-### Eclipse ###🏃
+### Eclipse ###
 .apt_generated
 .classpath
 .factorypath
@@ -65,8 +68,26 @@ BOOT-INF/
 ### OS / local ###
 *:Zone.Identifier
 *.log
-.env
 node_modules/
 
-### Secrets (real values stay local; see *.example) ###
+# Environment Variables
+.env
+
+### Secrets (real values stay local) ###
 k8s/gateway/secret.yaml
+
+####  Python  ####
+__pycache__/
+*.py[cod]
+
+# Virtual Environment
+.venv/
+venv/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs
+*.log

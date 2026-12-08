@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 
-// Product API'sinin alan adlarını burada tek yerde eşliyoruz.
-// Gerçek JSON farklıysa sadece bu fonksiyonu düzeltmen yeterli.
+// Product API alan adlarının eşlendiği tek yer
 function normalize(p) {
   return {
     id: p.id,
-    name: String(p.name ?? p.productName ?? p.title ?? `Product ${p.id}`),
+    sku: p.sku ?? '',
+    name: String(p.name ?? `Product ${p.id}`),
     description: p.description ?? '',
-    price: p.price ?? p.unitPrice ?? null,
-    stock: p.stockQuantity ?? p.stock_quantity ?? p.stock ?? null,
+    price: p.price ?? null,
+    stock: p.stockQuantity ?? null,
+    active: p.active !== false,
   };
 }
 
@@ -27,8 +28,8 @@ export default function Products() {
       .get('/products')
       .then((data) => {
         if (cancelled) return;
-        const list = Array.isArray(data) ? data : data?.content ?? []; // sayfalı yanıta da dayanıklı
-        setProducts(list.map(normalize));
+        const list = Array.isArray(data) ? data : data?.content ?? [];
+        setProducts(list.map(normalize).filter((p) => p.active));
       })
       .catch((err) => !cancelled && setError(err.message))
       .finally(() => !cancelled && setLoading(false));
@@ -46,6 +47,14 @@ export default function Products() {
     setError('');
     setNotice('');
     const quantity = Number(quantities[p.id] ?? 1);
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      setError('Quantity must be a whole number of at least 1');
+      return;
+    }
+    if (p.stock !== null && quantity > p.stock) {
+      setError(`Only ${p.stock} in stock for ${p.name}`);
+      return;
+    }
     try {
       const created = await api.post('/orders', { productName: p.name, quantity });
       setNotice(`Order #${created.id} created: ${quantity} × ${p.name}`);
@@ -78,6 +87,7 @@ export default function Products() {
           {visible.map((p) => (
             <article className="card" key={p.id}>
               <h3>{p.name}</h3>
+              {p.sku && <span className="muted sku">{p.sku}</span>}
               {p.description && <p className="muted">{p.description}</p>}
               <div className="meta">
                 {p.price !== null && (
@@ -90,10 +100,13 @@ export default function Products() {
                   className="input qty"
                   type="number"
                   min="1"
+                  max={p.stock ?? undefined}
                   value={quantities[p.id] ?? 1}
                   onChange={(e) => setQuantities({ ...quantities, [p.id]: e.target.value })}
                 />
-                <button className="btn" onClick={() => order(p)}>Order</button>
+                <button className="btn" disabled={p.stock === 0} onClick={() => order(p)}>
+                  Order
+                </button>
               </div>
             </article>
           ))}

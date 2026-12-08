@@ -25,6 +25,15 @@ spec:
         - name: SPRING_PROFILES_ACTIVE
           value: k8s
 
+        - name: EUREKA_CLIENT_SERVICEURL_DEFAULTZONE
+          value: "http://discovery-service:9090/eureka/"
+
+        - name: SPRING_DATA_REDIS_HOST
+          value: "basket-cache"
+          
+        - name: SPRING_DATA_REDIS_PORT
+          value: "6379"
+
         startupProbe:
           httpGet:
             path: /actuator/health

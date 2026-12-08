@@ -55,6 +55,9 @@ spec:
             - name: SPRING_PROFILES_ACTIVE
               value: "k8s"
 
+            - name: SPRING_DATASOURCE_URL
+              value: "jdbc:postgresql://user-db:5432/user_db"
+
 #            - name: JAVA_TOOL_OPTIONS
 #              value: "-Xms256m -Xmx512m"
 
