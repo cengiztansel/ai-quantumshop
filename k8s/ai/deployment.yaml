@@ -21,7 +21,7 @@ spec:
       containers:
         - name: ai-service
           image: cengiztansel/ai-service:v7
-          imagePullPolicy: Always
+          imagePullPolicy: IfNotPresent
 
           securityContext:
             runAsNonRoot: true
